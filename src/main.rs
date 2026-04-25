@@ -6,6 +6,8 @@ use anyhow::Result;
 use binrw::{BinRead, BinWrite, binrw};
 use rusb::{DeviceHandle, UsbContext};
 
+const CHUNK_SIZE: usize = 0x100000;
+
 #[derive(Debug)]
 #[binrw]
 #[brw(magic = b"DBI0", little)]
@@ -104,13 +106,13 @@ impl<T: UsbContext> DBIDevice<T> {
         Ok(())
     }
 
-    fn write_response(&self, id: CommandID, data: &[u8]) -> Result<()> {
+    fn write_response<R: Read>(&self, id: CommandID, len: u32, mut data: R) -> Result<()> {
         self.write_command(&Command {
             kind: CommandKind::Response,
             id,
-            len: data.len() as u32,
+            len,
         })?;
-        if data.is_empty() {
+        if len == 0 {
             return Ok(());
         }
         let _cmd = self.read_command()?;
@@ -119,7 +121,15 @@ impl<T: UsbContext> DBIDevice<T> {
             println!("{_cmd:?}");
             debug_assert!(matches!(_cmd.kind, CommandKind::Ack))
         }
-        self.write_all(data)?;
+        let mut buf = vec![0u8; CHUNK_SIZE];
+        let mut remain = len as usize;
+        while remain > 0 {
+            let to_read = remain.min(CHUNK_SIZE);
+            let slice = &mut buf[..to_read];
+            data.read_exact(slice)?;
+            self.write_all(slice)?;
+            remain -= to_read;
+        }
         Ok(())
     }
 }
@@ -157,7 +167,7 @@ fn main() -> Result<()> {
             match dbi.read_request()? {
                 (CommandID::Exit, _) => {
                     println!("Exit");
-                    dbi.write_response(CommandID::Exit, &[])?;
+                    dbi.write_response(CommandID::Exit, 0, std::io::empty())?;
                     return Ok(());
                 }
                 (CommandID::FileRange, data) => {
@@ -169,18 +179,22 @@ fn main() -> Result<()> {
                         rng.size, rng.offset, rng.name
                     );
                     let file = files.get(&rng.name).unwrap();
+                    let range_size = file
+                        .metadata()?
+                        .len()
+                        .saturating_sub(rng.offset)
+                        .min(rng.size as u64) as u32;
                     let mut file = std::fs::File::open(file.path())?;
                     file.seek(SeekFrom::Start(rng.offset))?;
-                    let mut buf = vec![0u8; rng.size as usize];
-                    file.read_exact(&mut buf)?;
-                    dbi.write_response(CommandID::FileRange, &buf)?;
+                    dbi.write_response(CommandID::FileRange, range_size, file)?;
                 }
                 (CommandID::List, _) => {
                     println!("Get list");
                     let names = files
                         .keys()
                         .fold(String::new(), |acc, name| acc + name + "\n");
-                    dbi.write_response(CommandID::List, names.as_bytes())?;
+                    let len = u32::try_from(names.len())?;
+                    dbi.write_response(CommandID::List, len, names.as_bytes())?;
                 }
                 _ => unimplemented!(),
             }
