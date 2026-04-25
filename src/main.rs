@@ -204,7 +204,7 @@ fn main() -> Result<()> {
     loop {
         match start_server() {
             Ok(_) => break,
-            Err(_) => println!("Switch connection lost"),
+            Err(e) => println!("Switch connection lost: {e}"),
         }
     }
 
