@@ -26,7 +26,7 @@ enum CommandKind {
     Ack = 2,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 #[binrw]
 #[brw(repr = u32, little)]
 enum CommandID {
@@ -82,7 +82,7 @@ impl<T: UsbContext> DBIDevice<T> {
         }
         self.write_command(&Command {
             kind: CommandKind::Ack,
-            id: CommandID::FileRange,
+            id: cmd.id,
             len: cmd.len,
         })?;
         let data = self.read_exact(cmd.len as usize)?;
