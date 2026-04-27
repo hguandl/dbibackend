@@ -6,4 +6,5 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.100"
 binrw = "0.15.0"
+clap = { version = "4.6.1", features = ["derive"] }
 rusb = { version = "0.9.4", features = ["vendored"] }

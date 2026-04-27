@@ -4,7 +4,18 @@ use std::time::Duration;
 
 use anyhow::Result;
 use binrw::{BinRead, BinWrite, binrw};
+use clap::Parser;
 use rusb::{DeviceHandle, UsbContext};
+
+/// USB backend server for DBI homebrew installer on Nintendo Switch.
+/// Serves NSP/XCI files from a local directory over USB.
+#[derive(Parser)]
+#[command(version, about)]
+struct Args {
+    /// Directory containing NSP/XCI files to serve
+    #[arg(default_value = ".")]
+    path: String,
+}
 
 const CHUNK_SIZE: usize = 0x100000;
 
@@ -135,10 +146,8 @@ impl<T: UsbContext> DBIDevice<T> {
 }
 
 fn main() -> Result<()> {
-    let path = match std::env::args().nth(1) {
-        Some(s) => s,
-        None => ".".to_string(),
-    };
+    let args = Args::parse();
+    let path = args.path;
 
     let files = std::fs::read_dir(&path)?
         .filter_map(|r| r.ok())
